@@ -1,0 +1,78 @@
+name: Build OpenTrader Android APK from ZIP
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  build-apk:
+    name: Extract ZIP & Build Android APK
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Auto-extract OpenTrader ZIP
+        run: |
+          ZIP_FILE="OpenTrader-Android-GitHub.zip"
+          if [ ! -f "$ZIP_FILE" ]; then
+            ZIP_FILE=$(ls *.zip | head -n 1)
+          fi
+          if [ -z "$ZIP_FILE" ] || [ ! -f "$ZIP_FILE" ]; then
+            echo "Error: No .zip file found in the repository root."
+            exit 1
+          fi
+          echo "Extracting $ZIP_FILE..."
+          unzip -o "$ZIP_FILE" -d ./extracted
+          if [ ! -d "./extracted/opentrader" ]; then
+            echo "Error: Expected opentrader/ folder inside $ZIP_FILE"
+            exit 1
+          fi
+
+      - name: Setup Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Setup Java 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install OpenTrader dependencies
+        working-directory: ./extracted/opentrader
+        run: |
+          npm install
+
+      - name: Build OpenTrader Web Bundle
+        working-directory: ./extracted/opentrader
+        run: |
+          npm run build:web
+
+      - name: Initialize Capacitor Android wrapper
+        working-directory: ./extracted/opentrader
+        run: |
+          npm install --no-save @capacitor/core @capacitor/cli @capacitor/android
+          if [ ! -d "android" ]; then
+            npx cap add android
+          fi
+          npx cap sync android
+
+      - name: Build Debug APK
+        working-directory: ./extracted/opentrader/android
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug
+
+      - name: Upload OpenTrader APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: OpenTrader-Android-APK
+          path: extracted/opentrader/android/app/build/outputs/apk/debug/app-debug.apk
+          retention-days: 30
